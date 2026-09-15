@@ -18,6 +18,18 @@ const MAX_CONTENT_LENGTH = 3000;
 const RETRY_ATTEMPTS = 3;
 const INTER_CALL_DELAY_MS = 200;
 
+const CONSTRUCTIVE_EDITORIAL_OVERLAY = `
+### РЕДАКЦИОННЫЙ РЕЖИМ: КОНСТРУКТИВНЫЙ ДАЙДЖЕСТ
+
+Этот раздел имеет приоритет над прежними требованиями искать мрачный угол.
+
+- Для конструктивной новости покажи конкретную пользу, возможность или реальное улучшение без рекламного восторга.
+- Не выдумывай выгоду и не превращай корпоративный PR в хорошую новость.
+- Если событие помечено как важное негативное, пиши спокойно и только о проверяемом значении, полезном выводе или доступном защитном действии. Не нагнетай.
+- Не добавляй мрачную трактовку только ради сарказма. Сленг допустим, искусственный оптимизм и мотивационные лозунги запрещены.
+- Строку \`Забрать себе:\` добавляй только когда действие прямо следует из фактов карточки.
+`.trim();
+
 const INVALID_COMMENTARY_PATTERNS = [
   /это\s+не\s+новость/i,
   /это\s+не\s+текст/i,
@@ -67,6 +79,14 @@ function removeForbiddenPromoBlocks(text) {
     .join('\n\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+export function buildCommentarySystemPrompt(basePrompt, appConfig = {}) {
+  const enabled = appConfig.constructiveDigestEnabled !== false
+    && appConfig.constructiveDigestEnabled !== 'false';
+  const normalized = String(basePrompt || '').trim();
+  if (!enabled) return normalized;
+  return [normalized, CONSTRUCTIVE_EDITORIAL_OVERLAY].filter(Boolean).join('\n\n');
 }
 
 function textFromOpenAIResponse(response) {
@@ -206,6 +226,7 @@ export async function generateDigest(db, articles, config, initialUsage = {}) {
   } else {
     log.push(`Scenario: ${scenario}`);
   }
+  commentarySystem = buildCommentarySystemPrompt(commentarySystem, config);
 
   // Phase A: Generate commentary for each article
   for (const article of articles) {

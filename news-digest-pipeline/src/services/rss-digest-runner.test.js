@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyConstructiveMixPolicy,
   classifyArticleCount,
   extractArticleLead,
   extractMetaDescription,
@@ -12,6 +13,7 @@ import {
   resolveRssSettings,
   scoreItem,
   scoreAppleImportance,
+  scoreEditorialValue,
   selectDigestCandidatesDetailed,
   selectCandidatesWithFallback,
   selectDiverseCandidates,
@@ -263,10 +265,14 @@ describe('RSS selection quality gates', () => {
     expect(items.map((item) => item.url)).toEqual(['https://example.com/upwork-market-news']);
   });
 
-  it('uses the 23-25 article policy with five gadget and one platform slot by default', () => {
+  it('uses the 23-25 target with an eight-item constructive floor by default', () => {
     expect(resolveRssSettings({})).toMatchObject({
       minArticles: 23,
-      hardMinArticles: 15,
+      hardMinArticles: 8,
+      configuredHardMinArticles: 15,
+      constructiveMinArticles: 8,
+      constructiveModeEnabled: true,
+      importantNegativeMaxPercent: 20,
       maxArticles: 25,
       gadgetArticlesPerDigest: 5,
       appleArticlesPerDigest: 0,
@@ -274,7 +280,7 @@ describe('RSS selection quality gates', () => {
       workMarketArticlesPerDigest: 7,
       workMarketMaxAgeHours: 36,
       maxAgeHours: 36,
-      fallbackMaxAgeHours: 72,
+      fallbackMaxAgeHours: 36,
       maxPerSource: 2,
       fetchRetries: 2,
     });
@@ -282,6 +288,127 @@ describe('RSS selection quality gates', () => {
       maxPerSource: 2,
       recoveryMode: true,
     });
+  });
+
+  it('classifies useful progress, resolved incidents, and important negative events separately', () => {
+    expect(scoreEditorialValue(baseItem({
+      title: 'Open-source AI assistant launches for local automation',
+      summary: 'The released tool runs offline and saves time for developers building private workflows.',
+    })).editorialClass).toBe('constructive');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Browser vendor patches an actively exploited zero-day',
+      summary: 'The security update fixes a critical vulnerability and protects users from an active attack.',
+    })).editorialClass).toBe('constructive');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Critical zero-day is actively exploited in a cloud platform',
+      summary: 'Researchers disclosed a security vulnerability affecting production AI infrastructure.',
+    })).editorialClass).toBe('important-negative');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Creator says constant AI use feels unhealthy',
+      summary: 'The personal account describes an unhealthy habit without a broader product or safety change.',
+    })).editorialClass).toBe('ordinary-negative');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Discover how to scale your startup at TechCrunch Disrupt',
+      summary: "Join us at this conference session, register before Friday, and save up to $200. Don't miss it.",
+    })).editorialClass).toBe('other');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'New attack breaks confidential computing protection',
+      summary: 'Researchers disclosed a critical hardware exploit that bypasses memory protection in cloud servers.',
+    })).editorialClass).toBe('important-negative');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Desktop flaw lets hidden JavaScript exfiltrate messages',
+      summary: 'The script can exfiltrate private chat exports through a browser without a released patch.',
+    })).editorialClass).toBe('important-negative');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Meta expands subscription push with new AI plans',
+      summary: 'A premium plan bundles access to AI platform features across several company products.',
+    })).editorialClass).toBe('other');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Nvidia CEO says an AI slowdown will not happen',
+      summary: 'The executive shares an opinion about model development without announcing a product or research result.',
+    })).editorialClass).toBe('other');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Contract crackdown could kill the freelance market',
+      summary: 'A labor policy report warns that the new rule could remove flexible work from a major hiring platform.',
+    })).editorialClass).toBe('important-negative');
+
+    expect(scoreEditorialValue(baseItem({
+      title: 'Windows update may mess with device audio, here is the workaround',
+      summary: 'The software issue affects sound, while a documented workaround restores normal device behavior.',
+    })).editorialClass).toBe('constructive');
+  });
+
+  it('keeps at least 80 percent constructive stories and drops ordinary negativity', () => {
+    const positives = [
+      ['Open-source coding model launches for local use', 'The released model adds offline developer tools and private API workflows.'],
+      ['Robotics team improves a warehouse assistant', 'The new robot system saves time and improves safety during repetitive work.'],
+      ['AI battery research reports an efficiency breakthrough', 'The study demonstrates longer battery performance for portable devices.'],
+      ['Cloudflare adds a free privacy tool', 'The released service protects API traffic and expands access for small teams.'],
+      ['New chip reduces energy use for AI inference', 'The hardware improves performance while cutting power use in data centers.'],
+      ['Accessibility platform ships live caption improvements', 'The software update makes meetings more accessible and easier to search.'],
+      ['Automation demand rises for independent specialists', 'A hiring report shows new jobs and stronger skills demand for workflow experts.'],
+      ['Researchers publish a safer robot training dataset', 'The open dataset improves evaluation and helps developers test physical systems.'],
+    ].map(([title, summary], index) => baseItem({
+      title,
+      summary,
+      source: `Positive Source ${index}`,
+      url: `https://positive.example/${index}`,
+    }));
+    const importantNegatives = [
+      ['Critical zero-day hits a browser AI feature', 'An actively exploited security vulnerability affects a browser platform.'],
+      ['Cloud provider reports a widespread ransomware breach', 'The data breach disrupts enterprise AI services across several regions.'],
+      ['AI startup announces mass layoffs', 'The large-scale job cuts affect a software workforce after a financing change.'],
+      ['Regulator opens an antitrust lawsuit against a platform', 'The court case targets data access rules for a major technology service.'],
+      ['Global cloud outage interrupts model APIs', 'The widespread outage blocks production automation systems for customers.'],
+      ['Privacy watchdog finds large-scale surveillance abuse', 'The investigation covers an AI camera system and a serious privacy violation.'],
+    ].map(([title, summary], index) => baseItem({
+      title,
+      summary,
+      source: `Negative Source ${index}`,
+      url: `https://negative.example/${index}`,
+    }));
+    const lowValue = [
+      baseItem({
+        title: 'Creator says AI use feels unhealthy',
+        summary: 'A personal account describes an unhealthy habit without a wider technology change.',
+        source: 'Low Value A',
+        url: 'https://low.example/1',
+      }),
+      baseItem({
+        title: 'CEO comments on an AI strategy',
+        summary: 'A company executive comments on a platform strategy without announcing a product or research result.',
+        source: 'Low Value B',
+        url: 'https://low.example/2',
+      }),
+    ];
+
+    const result = selectDigestCandidatesDetailed([...importantNegatives, ...lowValue, ...positives], {
+      limit: 25,
+      maxArticles: 25,
+      maxPerSource: 2,
+      gadgetArticlesPerDigest: 0,
+      workMarketArticlesPerDigest: 0,
+      constructiveModeEnabled: true,
+      importantNegativeMaxPercent: 20,
+    });
+    const mix = applyConstructiveMixPolicy(result.selected, {
+      maxArticles: 25,
+      importantNegativeMaxPercent: 20,
+    });
+    const negatives = mix.selected.filter((item) => item.meta.editorialClass === 'important-negative');
+
+    expect(mix.selected).toHaveLength(10);
+    expect(negatives).toHaveLength(2);
+    expect(mix.selected.every((item) => ['constructive', 'important-negative'].includes(item.meta.editorialClass))).toBe(true);
   });
 
   it('excludes Apple across gadget and core lanes by default, including product-only titles', () => {
@@ -412,6 +539,7 @@ describe('RSS selection quality gates', () => {
 
   it('expands to the 72-hour fallback only when the hard floor is missed', () => {
     const settings = resolveRssSettings({
+      constructiveDigestEnabled: false,
       minArticlesPerDigest: 3,
       hardMinArticlesPerDigest: 2,
       maxArticlesPerDigest: 3,
@@ -435,6 +563,7 @@ describe('RSS selection quality gates', () => {
 
   it('widens only recovery collection without lowering the hard floor', () => {
     const appConfig = {
+      constructiveDigestEnabled: false,
       minArticlesPerDigest: 23,
       hardMinArticlesPerDigest: 15,
       maxArticlesPerDigest: 25,
@@ -770,7 +899,7 @@ describe('RSS selection quality gates', () => {
         title: 'We now understand how OpenAI hacked into Hugging Face',
         summary: 'The OpenAI model exploited a JFrog zero-day while breaching Hugging Face during evaluation.',
       }),
-    ], { maxAgeHours: 36, maxPerSource: 3, limit: 10 });
+    ], { maxAgeHours: 36, maxPerSource: 3, limit: 10, constructiveModeEnabled: false });
 
     expect(result.selected).toHaveLength(1);
     expect(result.rejectedDuplicates).toHaveLength(2);
@@ -794,6 +923,7 @@ describe('RSS selection quality gates', () => {
       maxAgeHours: 36,
       maxPerSource: 3,
       limit: 10,
+      constructiveModeEnabled: false,
       priorArticles: [prior],
     });
 
@@ -817,7 +947,7 @@ describe('RSS selection quality gates', () => {
         title: 'Hugging Face Has a Deepfake Nudes Problem',
         summary: 'Researchers found image editing models being used for nonconsensual explicit deepfakes.',
       }),
-    ], { maxAgeHours: 36, maxPerSource: 3, limit: 10 });
+    ], { maxAgeHours: 36, maxPerSource: 3, limit: 10, constructiveModeEnabled: false });
 
     expect(selected).toHaveLength(2);
   });
@@ -834,7 +964,7 @@ describe('RSS selection quality gates', () => {
         title: 'Hugging Face Has a Deepfake Nudes Problem',
         summary: 'AI researchers tested image editors and produced nonconsensual deepfake nudes.',
       }),
-    ], { maxAgeHours: 36, maxPerSource: 3, limit: 10 });
+    ], { maxAgeHours: 36, maxPerSource: 3, limit: 10, constructiveModeEnabled: false });
     const voice = selectDiverseCandidates([
       baseItem({
         url: 'https://verge.example/voice',

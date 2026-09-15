@@ -15,6 +15,8 @@ import { resolveHistoricalDuplicates } from './semantic-dedup.js';
 
 const DEFAULT_MIN_ARTICLES = 23;
 const DEFAULT_HARD_MIN_ARTICLES = 15;
+const DEFAULT_CONSTRUCTIVE_MIN_ARTICLES = 8;
+const DEFAULT_IMPORTANT_NEGATIVE_MAX_PERCENT = 20;
 const DEFAULT_MAX_ARTICLES = 25;
 const DEFAULT_GADGET_ARTICLES = 5;
 const DEFAULT_APPLE_ARTICLES = 0;
@@ -255,6 +257,89 @@ const marketplaceTerms = [
   'professional', 'workforce', 'creator economy', 'proposal', 'connects',
 ];
 
+const constructiveActionTerms = [
+  'launch', 'release', 'ship', 'introduce', 'unveil', 'roll out', 'rollout', 'deploy', 'publish',
+  'expand', 'add', 'support', 'upgrade', 'update', 'improve', 'build', 'create', 'develop', 'demonstrate',
+  'achieve', 'approve', 'restore', 'recover', 'fund', 'invest', 'grow', 'adopt', 'enters production',
+  'запуст', 'выпуст', 'представ', 'добав', 'улучш', 'созда', 'разработ', 'восстанов', 'одобр',
+];
+
+const constructiveBenefitTerms = [
+  'open source', 'open-source', 'open weights', 'available', 'faster', 'cheaper', 'lower cost', 'cuts cost',
+  'save time', 'time saving', 'accessible', 'accessibility', 'repairable', 'repairability', 'safer',
+  'protect', 'prevent', 'detect', 'block', 'patch', 'fix', 'efficiency', 'efficient', 'performance',
+  'longer battery', 'energy saving', 'reduce waste', 'privacy preserving', 'transparency', 'disclosure',
+  'открыт', 'быстр', 'дешев', 'доступн', 'безопасн', 'защит', 'исправ', 'эконом', 'прозрачн',
+];
+
+const constructiveOpportunityTerms = [
+  'demand grows', 'demand rises', 'higher demand', 'hiring grows', 'hiring rises', 'new jobs',
+  'rates rise', 'skills demand', 'funding', 'grant', 'expands access', 'available to', 'opportunity',
+  'спрос раст', 'новые ваканс', 'ставки раст', 'финансирован', 'грант', 'новые возможност',
+];
+
+const constructiveKnowledgeTerms = [
+  'research', 'study', 'report', 'benchmark', 'dataset', 'evidence', 'discovery', 'breakthrough',
+  'evaluation', 'survey', 'tutorial', 'blueprint', 'guide', 'данные', 'исследован', 'отчет', 'отчёт',
+  'опрос', 'руководств', 'открытие', 'прорыв',
+];
+
+const constructiveEvidenceTerms = [
+  'model', 'tool', 'feature', 'api', 'platform', 'device', 'hardware', 'software', 'chip', 'service',
+  'system', 'product', 'framework', 'workflow', 'application', 'interface', 'agent', 'assistant',
+  'display', 'controller', 'smartphone', 'laptop', 'wearable', 'robot', 'camera',
+  'jobs', 'hiring', 'demand', 'rates', 'skills', 'модель', 'инструмент', 'функци', 'платформ',
+  'устройств', 'сервис', 'систем', 'продукт', 'ваканс', 'найм', 'спрос', 'навык',
+];
+
+const negativeEventTerms = [
+  'hack', 'breach', 'data leak', 'leak', 'exploit', 'vulnerability', 'malware', 'ransomware',
+  'scam', 'fraud', 'abuse', 'deepfake', 'outage', 'downtime', 'layoff', 'job cuts', 'fired',
+  'lawsuit', 'sues', 'mass surveillance', 'user surveillance', 'workplace surveillance', 'price hike',
+  'paywall', 'ban', 'recall', 'stolen', 'theft', 'exfiltrat', 'account takeover', 'crackdown',
+  'time bomb', 'could kill', 'will kill', 'may kill', 'mess with', 'breaks', 'failure', 'fails',
+  'bug', 'defect', 'high-risk',
+  'unhealthy', 'addiction', 'harassment', 'discrimination', 'attack', 'взлом', 'утечк', 'уязвим',
+  'мошен', 'скам', 'слежк', 'увольнен', 'сокращен', 'сбой', 'запрет', 'отзыв', 'атак',
+];
+
+const importantNegativeTerms = [
+  'critical', 'zero-day', 'actively exploited', 'data breach', 'ransomware', 'widespread',
+  'global outage', 'millions', 'regulator', 'regulation', 'antitrust', 'court', 'recall',
+  'national security', 'layoff', 'job cuts', 'mass', 'large-scale', 'security vulnerability',
+  'privacy violation', 'hack', 'breach', 'attack', 'критическ', 'нулевого дня', 'массов',
+  'exfiltrat', 'credential theft', 'message theft', 'account takeover', 'crackdown', 'time bomb',
+  'регулятор', 'антимонопол',
+  'миллион', 'взлом', 'утечк', 'уязвим', 'увольнен',
+];
+
+const negativeResolutionPatterns = [
+  /\bpatch(?:es|ed|ing)?\b/i,
+  /\bfix(?:es|ed|ing)?\b/i,
+  /\bblock(?:s|ed|ing)?\b/i,
+  /\bprevent(?:s|ed|ing)?\b/i,
+  /\bprotect(?:s|ed|ing)?\b/i,
+  /\brestore(?:s|d|ing)?\b/i,
+  /\brecover(?:s|ed|ing)?\b/i,
+  /\bshuts? down\b/i,
+  /\btakes? down\b/i,
+  /\btakedown\b/i,
+  /\bremoves? (?:malware|a scam|scams|malicious)\b/i,
+  /\bdisables? malicious\b/i,
+  /\b(?:transparency|labels?|safeguards?|mitigation|remediation)\b/i,
+  /\bworkarounds?\b/i,
+  /(?:исправ|заблок|предотврат|защит|восстанов|отключ|удал|маркиров)[а-яё]*/i,
+];
+
+const promotionalHypeTerms = [
+  'revolutionary', 'game-changing', 'world-leading', 'transformative', 'reimagine', 'unlock',
+  'empower', 'unprecedented', 'comments on', 'without announcing', 'no concrete', 'vague', 'rumor',
+  'speculation', 'tease', 'techcrunch disrupt', 'register before', 'save up to', "don't miss",
+  'reserve your seat', 'join us at', 'subscription', 'premium plan', 'paid plan', 'pricing plan',
+  'ceo says', 'ceo tells', 'ceo comments', 'seems to feel', 'opinion', 'магическ', 'революцион',
+  'меняет правила игры', 'беспрецедент',
+];
+
 const nonTechTerms = [
   'election', 'president', 'prime minister', 'parliament', 'congress', 'government', 'politics', 'political',
   'war', 'battlefield', 'military', 'missile', 'ceasefire', 'sanction', 'invasion', 'protest', 'diplomacy',
@@ -308,10 +393,24 @@ export function resolveRssSettings(appConfig = config, { recoveryMode = false } 
     maxArticles,
     clampInteger(appConfig.minArticlesPerDigest, DEFAULT_MIN_ARTICLES, 1, maxArticles),
   );
-  const hardMinArticles = Math.min(
+  const constructiveModeEnabled = appConfig.constructiveDigestEnabled !== false
+    && appConfig.constructiveDigestEnabled !== 'false';
+  const configuredHardMinArticles = Math.min(
     minArticles,
     clampInteger(appConfig.hardMinArticlesPerDigest, DEFAULT_HARD_MIN_ARTICLES, 1, minArticles),
   );
+  const constructiveMinArticles = Math.min(
+    minArticles,
+    clampInteger(
+      appConfig.constructiveMinArticlesPerDigest,
+      DEFAULT_CONSTRUCTIVE_MIN_ARTICLES,
+      1,
+      minArticles,
+    ),
+  );
+  const hardMinArticles = constructiveModeEnabled
+    ? Math.min(configuredHardMinArticles, constructiveMinArticles)
+    : configuredHardMinArticles;
 
   const maxAgeHours = clampInteger(
     appConfig.rssMaxArticleAgeHours,
@@ -334,7 +433,7 @@ export function resolveRssSettings(appConfig = config, { recoveryMode = false } 
     1,
     maxArticles,
   );
-  const fallbackMaxAgeHours = recoveryMode
+  const expandedFallbackMaxAgeHours = recoveryMode
     ? Math.max(
       regularFallbackMaxAgeHours,
       clampInteger(
@@ -345,6 +444,11 @@ export function resolveRssSettings(appConfig = config, { recoveryMode = false } 
       ),
     )
     : regularFallbackMaxAgeHours;
+  // Constructive mode publishes a shorter edition instead of filling it with
+  // older stories. The legacy fallback remains available when the mode is off.
+  const fallbackMaxAgeHours = constructiveModeEnabled
+    ? maxAgeHours
+    : expandedFallbackMaxAgeHours;
   const maxPerSource = recoveryMode
     ? Math.max(
       regularMaxPerSource,
@@ -360,6 +464,15 @@ export function resolveRssSettings(appConfig = config, { recoveryMode = false } 
   return {
     minArticles,
     hardMinArticles,
+    configuredHardMinArticles,
+    constructiveMinArticles,
+    constructiveModeEnabled,
+    importantNegativeMaxPercent: clampInteger(
+      appConfig.importantNegativeMaxPercent,
+      DEFAULT_IMPORTANT_NEGATIVE_MAX_PERCENT,
+      0,
+      40,
+    ),
     maxArticles,
     maxAgeHours,
     fallbackMaxAgeHours,
@@ -414,6 +527,9 @@ export function selectCandidatesWithFallback(
     marketplaceArticlesPerDigest: settings.marketplaceArticlesPerDigest,
     workMarketArticlesPerDigest: settings.workMarketArticlesPerDigest,
     workMarketMaxAgeHours: settings.workMarketMaxAgeHours,
+    constructiveModeEnabled: settings.constructiveModeEnabled,
+    importantNegativeMaxPercent: settings.importantNegativeMaxPercent,
+    maxArticles: settings.maxArticles,
     excludedUrls,
     priorArticles,
   });
@@ -709,6 +825,71 @@ export function parseLinkedInPressroom(html, source = { name: 'LinkedIn Pressroo
   }).filter((item) => item && item.title && item.url && item.summary.length >= 80);
 }
 
+function countTerms(text, terms) {
+  return terms.reduce((count, term) => count + (containsTerm(text, term) ? 1 : 0), 0);
+}
+
+function countPatterns(text, patterns) {
+  return patterns.reduce((count, pattern) => count + (pattern.test(text) ? 1 : 0), 0);
+}
+
+export function scoreEditorialValue(item) {
+  const titleText = String(item?.title || '').toLowerCase();
+  const text = [titleText, item?.summary || item?.content].filter(Boolean).join(' ').toLowerCase();
+  const category = item?.category || item?.feedCategory || 'ai-tech';
+  const actionScore = countTerms(text, constructiveActionTerms);
+  const benefitScore = countTerms(text, constructiveBenefitTerms);
+  const opportunityScore = countTerms(text, constructiveOpportunityTerms);
+  const knowledgeScore = countTerms(text, constructiveKnowledgeTerms);
+  const evidenceScore = countTerms(text, constructiveEvidenceTerms);
+  const negativeScore = countTerms(text, negativeEventTerms);
+  const importantNegativeScore = countTerms(text, importantNegativeTerms);
+  // A negative article is considered resolved only when the headline itself
+  // describes the remedy. Mentions such as "memory protection" in an attack
+  // description must not turn an active incident into a positive story.
+  const resolutionScore = countPatterns(titleText, negativeResolutionPatterns);
+  const hypeScore = countTerms(text, promotionalHypeTerms);
+
+  let constructiveScore = (Math.min(actionScore, 2) * 2)
+    + (Math.min(benefitScore, 2) * 2)
+    + (Math.min(opportunityScore, 2) * 2)
+    + (Math.min(knowledgeScore, 2) * 2)
+    + Math.min(evidenceScore, 2)
+    - (Math.min(hypeScore, 2) * 2);
+
+  if (category === 'gadgets' && negativeScore === 0 && evidenceScore > 0) constructiveScore += 2;
+  if (WORK_MARKET_CATEGORIES.has(category) && negativeScore === 0 && evidenceScore > 0) {
+    constructiveScore += 2;
+  }
+
+  let editorialClass = 'other';
+  if (negativeScore > 0 && resolutionScore > 0 && constructiveScore >= 3) {
+    editorialClass = 'constructive';
+  } else if (negativeScore > 0 && importantNegativeScore > 0) {
+    editorialClass = 'important-negative';
+  } else if (negativeScore > 0) {
+    editorialClass = 'ordinary-negative';
+  } else if (constructiveScore >= 3) {
+    editorialClass = 'constructive';
+  }
+
+  return {
+    editorialClass,
+    constructiveScore,
+    negativeScore,
+    importantNegativeScore,
+    resolutionScore,
+    hypeScore,
+    editorialRankScore: editorialClass === 'constructive'
+      ? 12 + Math.min(constructiveScore, 8)
+      : editorialClass === 'important-negative' ? -4 : -20,
+  };
+}
+
+export function isConstructiveDigestItem(meta) {
+  return meta?.editorialClass === 'constructive' || meta?.editorialClass === 'important-negative';
+}
+
 export function scoreItem(item, maxAgeHours = DEFAULT_MAX_AGE_HOURS) {
   const text = [item.title, item.summary, item.source].join(' ').toLowerCase();
   const category = item.category || item.feedCategory || 'ai-tech';
@@ -725,6 +906,7 @@ export function scoreItem(item, maxAgeHours = DEFAULT_MAX_AGE_HOURS) {
   const timestamp = Date.parse(item.publishedAt);
   const ageHours = Number.isNaN(timestamp) ? maxAgeHours + 1 : Math.max(0, (Date.now() - timestamp) / 3600000);
   const recencyScore = Math.max(0, maxAgeHours - ageHours) / 6;
+  const editorial = scoreEditorialValue(item);
   return {
     score: techScore + recencyScore - nonTechScore + appleImportanceScore,
     ageHours,
@@ -734,6 +916,7 @@ export function scoreItem(item, maxAgeHours = DEFAULT_MAX_AGE_HOURS) {
     nonTechScore,
     appleImportanceScore,
     category,
+    ...editorial,
   };
 }
 
@@ -823,6 +1006,75 @@ function findEventDuplicate(item, references) {
   return best;
 }
 
+export function applyConstructiveMixPolicy(items, settings = {}) {
+  const enabled = settings.constructiveModeEnabled !== false
+    && settings.constructiveModeEnabled !== 'false';
+  if (!enabled) {
+    return {
+      selected: [...items],
+      stats: {
+        enabled: false,
+        constructive: items.length,
+        importantNegative: 0,
+        trimmedImportantNegative: 0,
+      },
+    };
+  }
+
+  const limit = clampInteger(
+    settings.maxArticles ?? settings.editorialLimit ?? settings.limit,
+    DEFAULT_MAX_ARTICLES,
+    1,
+    100,
+  );
+  const maxNegativePercent = clampInteger(
+    settings.importantNegativeMaxPercent,
+    DEFAULT_IMPORTANT_NEGATIVE_MAX_PERCENT,
+    0,
+    40,
+  );
+  const prepared = items.map((item) => ({
+    ...item,
+    meta: item.meta || scoreItem(item, settings.maxAgeHours || DEFAULT_MAX_AGE_HOURS),
+  }));
+  const constructiveCount = prepared.filter((item) => item.meta.editorialClass === 'constructive').length;
+  const eligibleNegativeCount = prepared
+    .filter((item) => item.meta.editorialClass === 'important-negative').length;
+  const positivesInOneDigest = Math.min(constructiveCount, limit);
+  const maxByDigest = Math.floor(limit * maxNegativePercent / 100);
+  const maxByRatio = maxNegativePercent === 0
+    ? 0
+    : Math.floor(positivesInOneDigest * maxNegativePercent / (100 - maxNegativePercent));
+  const importantNegativeLimit = Math.min(maxByDigest, maxByRatio);
+  let importantNegative = 0;
+  const selected = [];
+
+  for (const item of prepared) {
+    if (item.meta.editorialClass === 'constructive') {
+      selected.push(item);
+      continue;
+    }
+    if (item.meta.editorialClass === 'important-negative'
+        && importantNegative < importantNegativeLimit) {
+      selected.push(item);
+      importantNegative += 1;
+    }
+  }
+
+  return {
+    selected,
+    stats: {
+      enabled: true,
+      constructive: selected.length - importantNegative,
+      importantNegative,
+      importantNegativeLimit,
+      trimmedImportantNegative: Math.max(0, eligibleNegativeCount - importantNegative),
+      excludedNonConstructive: prepared.length - constructiveCount - eligibleNegativeCount,
+      maxNegativePercent,
+    },
+  };
+}
+
 export function selectDiverseCandidatesDetailed(items, settings = {}) {
   const maxAgeHours = settings.maxAgeHours || DEFAULT_MAX_AGE_HOURS;
   const maxPerSource = settings.maxPerSource || DEFAULT_MAX_PER_SOURCE;
@@ -845,11 +1097,19 @@ export function selectDiverseCandidatesDetailed(items, settings = {}) {
     : new Map(Object.entries(settings.initialSourceCounts || {}));
   const sourceKey = (item) => item.sourceBrand || item.source;
   let appleCount = clampInteger(settings.initialAppleCount, 0, 0, limit);
+  const constructiveModeEnabled = settings.constructiveModeEnabled !== false
+    && settings.constructiveModeEnabled !== 'false';
 
   const ranked = items
     .map((item) => ({ ...item, meta: item.meta || scoreItem(item, maxAgeHours) }))
     .filter((item) => isFreshTechItem(item.meta, maxAgeHours))
-    .sort((a, b) => b.meta.score - a.meta.score || a.meta.ageHours - b.meta.ageHours);
+    .filter((item) => !constructiveModeEnabled || isConstructiveDigestItem(item.meta))
+    .sort((a, b) => {
+      const editorialDelta = constructiveModeEnabled
+        ? b.meta.editorialRankScore - a.meta.editorialRankScore
+        : 0;
+      return editorialDelta || b.meta.score - a.meta.score || a.meta.ageHours - b.meta.ageHours;
+    });
 
   for (const item of ranked) {
     if (selected.length >= limit || seenUrls.has(item.url) || excludedUrls.has(item.url)) continue;
@@ -900,13 +1160,18 @@ export function scoreDigestLead(item) {
   const lowSignal = /\b(?:rumou?rs?|leaks?|reviews?|deals?|discounts?|tips|how to|best apps)\b/.test(text);
   const meta = scoreItem(item);
   return (ai ? 6 : 0) + (event ? 6 : 0) + (impact ? 8 : 0) - (lowSignal ? 15 : 0)
-    + Math.min(6, meta.techScore / 3) + Math.max(0, 36 - meta.ageHours) / 6;
+    + Math.min(6, meta.techScore / 3) + Math.max(0, 36 - meta.ageHours) / 6
+    + meta.editorialRankScore;
 }
 
 // Lane reservations choose membership, not editorial priority. Move one
 // strong core story to the front without changing the selected set or quotas.
 export function promoteDigestLead(items) {
-  const eligible = items.filter((item) => !isAppleEcosystemItem(item));
+  const nonApple = items.filter((item) => !isAppleEcosystemItem(item));
+  const constructive = nonApple.filter((item) => (
+    (item.meta || scoreItem(item)).editorialClass === 'constructive'
+  ));
+  const eligible = constructive.length ? constructive : nonApple;
   const core = eligible.filter((item) => (item.category || item.feedCategory || 'ai-tech') === 'ai-tech');
   const ranked = [...(core.length ? core : eligible)].sort((a, b) =>
     scoreDigestLead(b) - scoreDigestLead(a)
@@ -970,7 +1235,14 @@ export function selectDigestCandidatesDetailed(items, settings = {}) {
   ].filter((lane) => lane.target > 0);
 
   if (laneTargets.length === 0 && workMarketTarget === 0) {
-    return { ...selectDiverseCandidatesDetailed(items, settings), laneStats: [] };
+    const diverse = selectDiverseCandidatesDetailed(items, settings);
+    const editorial = applyConstructiveMixPolicy(diverse.selected, settings);
+    return {
+      ...diverse,
+      selected: editorial.selected,
+      laneStats: [],
+      editorialStats: editorial.stats,
+    };
   }
 
   const selected = [];
@@ -1081,10 +1353,22 @@ export function selectDigestCandidatesDetailed(items, settings = {}) {
     })
     : { selected: [], rejectedDuplicates: [] };
 
+  const editorial = applyConstructiveMixPolicy([...selected, ...coreResult.selected], settings);
+  const finalLaneStats = laneStats.map((lane) => {
+    const categories = Array.isArray(lane.categories) ? lane.categories : [lane.category];
+    return {
+      ...lane,
+      selected: editorial.selected.filter((item) => categories.includes(
+        item.category || item.feedCategory || 'ai-tech',
+      )).length,
+    };
+  });
+
   return {
-    selected: [...selected, ...coreResult.selected],
+    selected: editorial.selected,
     rejectedDuplicates: [...rejectedDuplicates, ...coreResult.rejectedDuplicates],
-    laneStats,
+    laneStats: finalLaneStats,
+    editorialStats: editorial.stats,
   };
 }
 
@@ -1157,6 +1441,9 @@ async function selectCandidatesWithSemanticFallback(
       marketplaceArticlesPerDigest: settings.marketplaceArticlesPerDigest,
       workMarketArticlesPerDigest: settings.workMarketArticlesPerDigest,
       workMarketMaxAgeHours: settings.workMarketMaxAgeHours,
+      constructiveModeEnabled: settings.constructiveModeEnabled,
+      importantNegativeMaxPercent: settings.importantNegativeMaxPercent,
+      maxArticles: settings.maxArticles,
       excludedUrls,
       // Cross-day history needs an update-aware verdict. Obvious same-batch
       // duplicates are removed here; ambiguous pairs receive the same semantic
@@ -1170,12 +1457,17 @@ async function selectCandidatesWithSemanticFallback(
       appConfig: config,
       maxPairs: clampInteger(config.semanticDedupMaxPairs, 40, 0, 100),
     });
+    const editorial = applyConstructiveMixPolicy(semantic.selected, {
+      ...settings,
+      maxAgeHours,
+    });
     return {
-      selected: semantic.selected,
+      selected: editorial.selected,
       rejectedDuplicates: [...batch.rejectedDuplicates, ...semantic.rejected],
-      laneStats: semanticLaneStats(batch.laneStats, semantic.selected, semantic.rejected),
+      laneStats: semanticLaneStats(batch.laneStats, editorial.selected, semantic.rejected),
       semanticDecisionStats: semantic.stats,
       semanticUsage: semantic.usage,
+      editorialStats: editorial.stats,
     };
   };
 
@@ -1188,6 +1480,7 @@ async function selectCandidatesWithSemanticFallback(
       laneStats: primary.laneStats,
       semanticDecisionStats: primary.semanticDecisionStats,
       semanticUsage: primary.semanticUsage,
+      editorialStats: primary.editorialStats,
       fallbackUsed: false,
       effectiveMaxAgeHours: settings.maxAgeHours,
     };
@@ -1200,6 +1493,7 @@ async function selectCandidatesWithSemanticFallback(
     laneStats: fallback.laneStats,
     semanticDecisionStats: fallback.semanticDecisionStats,
     semanticUsage: addUsage(primary.semanticUsage, fallback.semanticUsage),
+    editorialStats: fallback.editorialStats,
     fallbackUsed: true,
     effectiveMaxAgeHours: settings.fallbackMaxAgeHours,
   };
@@ -1229,6 +1523,9 @@ async function collectCandidates(settings, excludedUrls = new Set(), priorArticl
       fetched: items.length,
       fresh: scoredItems.filter((item) => isFreshTechItem(item.meta, settings.maxAgeHours)).length,
       freshAtFallback: fallbackScoredItems.filter((item) => isFreshTechItem(item.meta, settings.fallbackMaxAgeHours)).length,
+      constructiveEligible: scoredItems.filter((item) => (
+        isFreshTechItem(item.meta, settings.maxAgeHours) && isConstructiveDigestItem(item.meta)
+      )).length,
       latestPublishedAt: datedItems[0]?.publishedAt || null,
       error,
     };
@@ -1240,6 +1537,7 @@ async function collectCandidates(settings, excludedUrls = new Set(), priorArticl
     laneStats,
     semanticDecisionStats,
     semanticUsage,
+    editorialStats,
     fallbackUsed,
     effectiveMaxAgeHours,
   } = await selectCandidatesWithSemanticFallback(
@@ -1277,6 +1575,7 @@ async function collectCandidates(settings, excludedUrls = new Set(), priorArticl
     laneStats,
     semanticDecisionStats,
     semanticUsage,
+    editorialStats,
     publicationMode,
     fallbackUsed,
     effectiveMaxAgeHours,
@@ -1363,6 +1662,7 @@ export async function runDailyRssDigest({ onDigestReady, onProgress, recoveryMod
     laneStats,
     semanticDecisionStats,
     semanticUsage,
+    editorialStats,
     publicationMode: collectedMode,
     fallbackUsed,
     effectiveMaxAgeHours,
@@ -1380,6 +1680,7 @@ export async function runDailyRssDigest({ onDigestReady, onProgress, recoveryMod
       sourceDiagnostics,
       laneStats,
       semanticDecisionStats,
+      editorialStats,
       publicationMode: collectedMode,
       fallbackUsed,
       effectiveMaxAgeHours,
@@ -1398,6 +1699,7 @@ export async function runDailyRssDigest({ onDigestReady, onProgress, recoveryMod
     const content = [
       `Заголовок: ${item.title}`,
       `Источник: ${item.source}`,
+      `Редакционный тип: ${item.meta?.editorialClass === 'important-negative' ? 'важное негативное событие' : 'конструктивное событие'}`,
       `Краткое описание: ${item.summary}`,
     ].join('\n\n').slice(0, 6000);
 
@@ -1465,6 +1767,7 @@ export async function runDailyRssDigest({ onDigestReady, onProgress, recoveryMod
       sourceDiagnostics,
       laneStats,
       semanticDecisionStats,
+      editorialStats,
       publicationMode: articleMode,
     });
   }
@@ -1526,6 +1829,7 @@ export async function runDailyRssDigest({ onDigestReady, onProgress, recoveryMod
     exactDuplicates,
     semanticDuplicates: rejectedDuplicates.length,
     semanticDecisionStats,
+    editorialStats,
     duplicateReasons,
     recordedDuplicates,
     reused,
@@ -1537,6 +1841,7 @@ export async function runDailyRssDigest({ onDigestReady, onProgress, recoveryMod
     effectiveMaxAgeHours,
     recoveryMode: settings.recoveryMode,
     hardMinimum: settings.hardMinArticles,
+    constructiveModeEnabled: settings.constructiveModeEnabled,
     sourceDiagnostics,
     laneStats,
     digestId,
