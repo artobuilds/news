@@ -67,6 +67,24 @@ CREATE TABLE IF NOT EXISTS marketplace_snapshots (
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS skill_catalog_cache (
+  cache_key TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS digest_skill_recommendations (
+  digest_id TEXT NOT NULL,
+  skill_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  dedup_text TEXT NOT NULL,
+  recommendation_json TEXT NOT NULL,
+  PRIMARY KEY (digest_id, skill_key),
+  FOREIGN KEY (digest_id) REFERENCES digests(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_digest_skills_key ON digest_skill_recommendations(skill_key);
 CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status);
 CREATE INDEX IF NOT EXISTS idx_articles_url ON articles(url);
 CREATE INDEX IF NOT EXISTS idx_articles_digest_id ON articles(digest_id);

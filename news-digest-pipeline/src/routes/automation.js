@@ -100,6 +100,7 @@ function configuredSecrets() {
     config.anthropicApiKey,
     config.openaiApiKey,
     config.apifyApiToken,
+    config.githubSkillsToken,
   ].filter(Boolean);
 }
 

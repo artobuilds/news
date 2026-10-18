@@ -13,6 +13,8 @@ import {
 } from '../db/index.js';
 import { priceFor } from '../data/model-catalog.js';
 import { enforceCanonicalDigestLinks } from './digest-links.js';
+import { appendSkillSection, buildGitHubSkillsSection } from './github-skills-section.js';
+import { saveDigestSkills } from './github-skills-store.js';
 
 const MAX_CONTENT_LENGTH = 3000;
 const RETRY_ATTEMPTS = 3;
@@ -146,8 +148,10 @@ async function withRetry(fn, attempt = 1) {
  * @param {{system:string, user:string, maxTokens:number}} opts
  * @returns {Promise<{text:string, inputTokens:number, outputTokens:number}>}
  */
-export async function callModel(config, { system, user, maxTokens }) {
+export async function callModel(config, { system, user, maxTokens, timeoutMs, allowEmpty = false }) {
   const vendor = config.llmVendor || 'anthropic';
+  const requestOptions = timeoutMs ? { timeout: timeoutMs, maxRetries: 0 } : undefined;
+  const request = timeoutMs ? (fn) => fn() : withRetry;
 
   if (vendor === 'openai') {
     if (!config.openaiApiKey) {
@@ -164,16 +168,16 @@ export async function callModel(config, { system, user, maxTokens }) {
     const effort = supportedEfforts.has(config.openaiReasoningEffort)
       ? config.openaiReasoningEffort
       : 'high';
-    const resp = await withRetry(() => client.responses.create({
+    const resp = await request(() => client.responses.create({
       model: config.claudeModel,
       instructions: system,
       input: user,
       max_output_tokens: maxTokens,
       reasoning: { effort },
       store: false,
-    }));
+    }, requestOptions));
     const text = textFromOpenAIResponse(resp);
-    if (!text) {
+    if (!text && !allowEmpty) {
       throw new Error('OpenAI returned an empty response');
     }
     return {
@@ -188,12 +192,12 @@ export async function callModel(config, { system, user, maxTokens }) {
     apiKey: config.anthropicApiKey,
     baseURL: config.anthropicBaseUrl || undefined,
   });
-  const resp = await withRetry(() => client.messages.create({
+  const resp = await request(() => client.messages.create({
     model: config.claudeModel,
     max_tokens: maxTokens,
     system,
     messages: [{ role: 'user', content: user }],
-  }));
+  }, requestOptions));
   const textBlocks = Array.isArray(resp.content)
     ? resp.content.filter((block) => block?.type === 'text' && block.text).map((block) => block.text)
     : [];
@@ -325,12 +329,36 @@ export async function generateDigest(db, articles, config, initialUsage = {}) {
     config.hashtagsSuffix
   );
 
+  // The optional section has its own network/model budgets. Its failure must
+  // never turn an otherwise valid news edition into a failed daily run.
+  const newsContent = digestContent;
+  let skills = { items: [], text: '', inputTokens: 0, outputTokens: 0 };
+  try {
+    skills = await buildGitHubSkillsSection(db, config, {
+      callModel: (options) => callModel({ ...config, openaiReasoningEffort: 'low' }, options),
+    });
+    totalInputTokens += skills.inputTokens;
+    totalOutputTokens += skills.outputTokens;
+    log.push(`GitHub skills: ${JSON.stringify(skills.diagnostics)}`);
+  } catch {
+    log.push('GitHub skills: optional section unavailable');
+  }
+
   // Create digest record
   const digestId = createDigest({
     date: today,
     part: 1,
     articlesCount: articlesWithCommentary.length,
   });
+
+  if (skills.items.length) {
+    try {
+      saveDigestSkills(db, digestId, skills.items);
+      digestContent = appendSkillSection(newsContent, skills.text, config.hashtagsSuffix);
+    } catch {
+      log.push('GitHub skills: history save failed; section omitted');
+    }
+  }
 
   // Compute cost from accumulated token usage and the model's base pricing.
   const p = priceFor(config.claudeModel);

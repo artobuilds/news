@@ -55,6 +55,7 @@ describeWithNativeDatabase('automation run lock', () => {
 
   it('only reclaims a failed run and preserves its digest id for a safe publish retry', () => {
     const first = claimAutomationRun('daily-rss:2026-07-16');
+    getDb().prepare('INSERT INTO digests (id) VALUES (?)').run('digest-safe-to-retry');
     updateAutomationRun(first.run.id, {
       status: 'failed',
       digest_id: 'digest-safe-to-retry',

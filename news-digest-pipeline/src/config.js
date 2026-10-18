@@ -130,6 +130,14 @@ function buildConfig() {
     semanticDedupHistoryDays: parseInt(process.env.SEMANTIC_DEDUP_HISTORY_DAYS || '30', 10),
     semanticDedupMaxPairs: parseInt(process.env.SEMANTIC_DEDUP_MAX_PAIRS || '40', 10),
 
+    githubSkillsEnabled: process.env.GITHUB_SKILLS_ENABLED !== 'false',
+    githubSkillsPerDigest: parseInt(process.env.GITHUB_SKILLS_PER_DIGEST || '3', 10),
+    githubSkillsHistoryDays: parseInt(process.env.GITHUB_SKILLS_HISTORY_DAYS || '90', 10),
+    githubSkillsFetchBudgetMs: parseInt(process.env.GITHUB_SKILLS_FETCH_BUDGET_MS || '20000', 10),
+    githubSkillsMaxRequests: parseInt(process.env.GITHUB_SKILLS_MAX_REQUESTS || '36', 10),
+    // Optional public-repository token, never personal browser credentials.
+    githubSkillsToken: process.env.GITHUB_SKILLS_TOKEN || '',
+
     // Public marketplace research runs in Apify Cloud. No marketplace login,
     // cookies, browser profile, or private account data is ever supplied.
     apifyApiToken: process.env.APIFY_API_TOKEN || '',
