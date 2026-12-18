@@ -79,12 +79,18 @@ export function formatTelegramHtml(text) {
     .join('\n');
 }
 
+// Only failures before the POST could reach Telegram are safe to replay.
+const CONNECT_ERRORS = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED',
+  'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
 async function sendOne(botToken, chatId, text) {
   const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
 
   try {
     const response = await fetch(url, {
       method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(20000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: chatId,
@@ -106,18 +112,29 @@ async function sendOne(botToken, chatId, text) {
       };
     }
 
-    if (!response.ok || !data.ok) {
+    if (data?.ok === false && data.error_code === response.status) {
       return {
         ok: false,
         retrySafe: response.status === 429 || response.status >= 500,
+        transient: response.status === 429 || response.status >= 500,
         retryAfterSeconds: Number(data?.parameters?.retry_after) || 0,
         deliveryUnknown: false,
         error: data?.description || 'Telegram HTTP ' + response.status,
       };
     }
 
+    if (!response.ok || data?.ok !== true || !Number.isSafeInteger(data.result?.message_id)
+        || data.result.message_id <= 0) {
+      return { ok: false, deliveryUnknown: true, retrySafe: false, error: 'Telegram response unconfirmed' };
+    }
     return { ok: true, messageId: String(data.result.message_id) };
   } catch (error) {
+    const cause = error?.cause;
+    const errors = Array.isArray(cause?.errors) ? cause.errors : [cause];
+    if (errors.length && errors.every(e => CONNECT_ERRORS.has(e?.code))) {
+      return { ok: false, retrySafe: true, transient: true, deliveryUnknown: false,
+        error: 'Telegram connection failed before send' };
+    }
     // A network failure may occur after Telegram accepted the request, so do
     // not automatically retry it and risk duplicating a channel post.
     return {
@@ -161,8 +178,11 @@ export async function publishToTelegram(botToken, chatId, content, options = {})
     for (let retry = 0; retry <= maxRateLimitRetries; retry += 1) {
       result = await send(botToken, chatId, chunks[index]);
       if (result?.ok) break;
-      if (!result?.retryAfterSeconds || retry === maxRateLimitRetries) break;
-      await sleep(result.retryAfterSeconds * 1000);
+      if (result?.deliveryUnknown || !result?.retrySafe || retry === maxRateLimitRetries) break;
+      if (!result.transient && !result.retryAfterSeconds) break;
+      const seconds = result.retryAfterSeconds || 2 * 2 ** retry;
+      if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 60) break;
+      await (options.wait || sleep)(seconds * 1000);
     }
 
     if (!result?.ok) {

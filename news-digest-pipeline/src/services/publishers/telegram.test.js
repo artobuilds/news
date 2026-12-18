@@ -1,9 +1,44 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatTelegramHtml, publishToTelegram, splitMessage } from './telegram.js';
 
 const multiPartContent = `${'A'.repeat(3900)}\n\n2. ${'B'.repeat(500)}`;
 
 describe('Telegram publisher', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const accepted = id => ({ ok: true, json: async () => ({ ok: true, result: { message_id: id } }) });
+  const failure = code => new TypeError('fetch failed', { cause: { code } });
+
+  it('retries only the disconnected chunk, preserving earlier confirmations', async () => {
+    const request = vi.fn().mockResolvedValueOnce(accepted(1))
+      .mockRejectedValueOnce(failure('UND_ERR_CONNECT_TIMEOUT')).mockResolvedValueOnce(accepted(2));
+    vi.stubGlobal('fetch', request);
+    const wait = vi.fn();
+    const result = await publishToTelegram('token', 'chat', multiPartContent, { wait, delayMs: 0 });
+    expect(result.messageIds).toEqual(['1', '2']);
+    const [a, b] = splitMessage(multiPartContent).map(formatTelegramHtml);
+    expect(request.mock.calls.map(([, req]) => JSON.parse(req.body).text)).toEqual([a, b, b]);
+    expect(wait).toHaveBeenCalledWith(2000);
+  });
+
+  it('limits retries when DNS stays unavailable', async () => {
+    const request = vi.fn().mockRejectedValue(failure('EAI_AGAIN'));
+    vi.stubGlobal('fetch', request);
+    const wait = vi.fn();
+    const result = await publishToTelegram('token', 'chat', 'text', { wait });
+    expect(result.ok).toBe(false);
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(wait.mock.calls).toEqual([[2000], [4000]]);
+  });
+
+  it('never replays after a lost acknowledgement', async () => {
+    const request = vi.fn().mockRejectedValue(failure('ECONNRESET'));
+    vi.stubGlobal('fetch', request);
+    const result = await publishToTelegram('token', 'chat', 'text', { wait: vi.fn() });
+    expect(result).toMatchObject({ deliveryUnknown: true, retrySafe: false });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('hides canonical URL lines behind a safe Source link', () => {
     const html = formatTelegramHtml([
       '#новости  1. AI & automation < launch',
